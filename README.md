@@ -1,6 +1,10 @@
 # Needle for Godot — GDExtension
 
-A Godot 4.x GDExtension wrapping the [Cactus Needle 2](https://huggingface.co/Cactus-Compute/needle2) "agentic" LLM (45M params, ~14 MB) for tool-calling directly from GDScript.
+A Godot 4.x GDExtension wrapping the [Cactus Needle 2](https://huggingface.co/Cactus-Compute/needle2) agentic LLM (45M params, ~14 MB) for tool-calling directly from GDScript.
+
+## Requirements
+
+- **Godot** 4.2 or later (tested on 4.7.2)
 
 ## Installation
 
@@ -23,21 +27,6 @@ your_project/
 └── project.godot
 ```
 
-### 2. The `.gdextension` file
-
-The extension descriptor maps platform-specific builds (relative to the addon folder):
-
-```ini
-[configuration]
-entry_symbol = "needle_library_init"
-compatibility_minimum = "4.1"
-reloadable = true
-
-[libraries]
-linux.editor.x86_64 = "./bin/linux/libneedle_for_godot.linux.template_debug.x86_64.so"
-linux.debug.x86_64 = "./bin/linux/libneedle_for_godot.linux.template_debug.x86_64.so"
-linux.release.x86_64 = "./bin/linux/libneedle_for_godot.linux.template_release.x86_64.so"
-```
 
 ## Quick Start
 
@@ -49,7 +38,7 @@ var needle: NeedleAgent
 func _ready():
     needle = NeedleAgent.new()
 
-    # Define tools (must be set before load_model)
+    # Define tools (recommended before load_model for less overhead)
     needle.set_tools("YOUR JSON TOOLS DECLARATION")
 
     # Connect signals
@@ -60,13 +49,11 @@ func _ready():
 
 func _on_loaded():
     var result = needle.complete("What is the weather in London?")
-    print(result)
+    print(result) //Dctionary with the tool corresponding to "get_weather"
 
 func _on_failed(error: String):
     print("Error: ", error)
 
-func _on_completed(result: Dictionary):
-    print("Completed: ", JSON.stringify(result))
 ```
 
 ## API Reference

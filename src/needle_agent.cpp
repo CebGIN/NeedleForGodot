@@ -5,55 +5,59 @@
 #include <godot_cpp/classes/json.hpp>
 #include <godot_cpp/classes/os.hpp>
 #include <godot_cpp/classes/project_settings.hpp>
+#include <godot_cpp/classes/time.hpp>
 #include <godot_cpp/core/class_db.hpp>
 #include <godot_cpp/core/defs.hpp>
-#include <godot_cpp/variant/utility_functions.hpp>
 
+#include <atomic>
 #include <cstring>
 
-#ifdef __linux__
-#include <cstdio>
-#include <cstdlib>
+#if defined(__linux__) || defined(__APPLE__)
 #include <dlfcn.h>
-#include <unistd.h>
 #define dlopen_compat dlopen
 #define dlsym_compat dlsym
 #define dlclose_compat dlclose
-#define setenv(name, val, overwrite) setenv(name, val, overwrite)
 #endif
 
 #ifdef _WIN32
-#include <direct.h>
-#include <fcntl.h>
-#include <io.h>
 #include <windows.h>
-#define dlopen_compat LoadLibrary
-#define dlsym_compat GetProcAddress
-#define dlclose_compat FreeLibrary
 #define RTLD_LAZY 0
-#define setenv(name, val, overwrite) _putenv_s(name, val)
-static void *dlopen_compat_win(const char *path, int) {
+static void *dlopen_compat(const char *path, int) {
   return (void *)LoadLibraryA(path);
 }
-static void *dlsym_compat_win(void *handle, const char *name) {
+static void *dlsym_compat(void *handle, const char *name) {
   return (void *)GetProcAddress((HMODULE)handle, name);
 }
-static void dlclose_compat_win(void *handle) { FreeLibrary((HMODULE)handle); }
-#undef dlopen_compat
-#undef dlsym_compat
-#undef dlclose_compat
-#define dlopen_compat dlopen_compat_win
-#define dlsym_compat dlsym_compat_win
-#define dlclose_compat dlclose_compat_win
+static void dlclose_compat(void *handle) { FreeLibrary((HMODULE)handle); }
 #endif
 
 using namespace godot;
 
+namespace {
+
+// Cross-platform "last dynamic-library error" string.
+String _last_dl_error() {
+#ifdef _WIN32
+  DWORD err = GetLastError();
+  if (err == 0) return "unknown error";
+  LPSTR buf = nullptr;
+  FormatMessageA(FORMAT_MESSAGE_ALLOCATE_BUFFER | FORMAT_MESSAGE_FROM_SYSTEM |
+                     FORMAT_MESSAGE_IGNORE_INSERTS,
+                 nullptr, err, 0, (LPSTR)&buf, 0, nullptr);
+  String msg = buf ? String(buf) : String("unknown error");
+  if (buf) LocalFree(buf);
+  return msg;
+#else
+  const char *msg = dlerror();
+  return msg ? String(msg) : String("unknown error");
+#endif
+}
+
+}  // namespace
+
 void NeedleAgent::_bind_methods() {
-  // Properties
-  ClassDB::bind_method(D_METHOD("get_model_path"), &NeedleAgent::get_model_path);
-  ClassDB::bind_method(D_METHOD("set_model_path", "path"), &NeedleAgent::set_model_path);
-  ADD_PROPERTY(PropertyInfo(Variant::STRING, "model_path", PROPERTY_HINT_FILE, "*.cact"), "set_model_path", "get_model_path");
+  // Methods
+  ClassDB::bind_method(D_METHOD("get_default_cactus_path"), &NeedleAgent::get_default_cactus_path);
 
   ClassDB::bind_method(D_METHOD("get_system_prompt"), &NeedleAgent::get_system_prompt);
   ClassDB::bind_method(D_METHOD("set_system_prompt", "prompt"), &NeedleAgent::set_system_prompt);
@@ -86,23 +90,20 @@ void NeedleAgent::_bind_methods() {
   ADD_SIGNAL(MethodInfo("failed", PropertyInfo(Variant::STRING, "error")));
 }
 
-NeedleAgent::NeedleAgent() {
-  std::memset(output_buffer, 0, OUTPUT_BUFFER_SIZE);
-}
+NeedleAgent::NeedleAgent() { std::memset(output_buffer, 0, OUTPUT_BUFFER_SIZE); }
 NeedleAgent::~NeedleAgent() { _unload_library(); }
 
 // --- Property getters/setters ---
-String NeedleAgent::get_model_path() const { return model_path; }
-void NeedleAgent::set_model_path(const String &p_path) { model_path = p_path; }
+
+String NeedleAgent::get_default_cactus_path() const {
+  return "res://addons/needle_for_godot/models/needle2.cact";
+}
 
 String NeedleAgent::get_system_prompt() const { return system_prompt; }
-void NeedleAgent::set_system_prompt(const String &p_prompt) {
-  system_prompt = p_prompt;
-}
+void NeedleAgent::set_system_prompt(const String &p_prompt) { system_prompt = p_prompt; }
 
 int NeedleAgent::get_max_new_tokens() const { return max_new_tokens; }
 void NeedleAgent::set_max_new_tokens(int p_max) { max_new_tokens = p_max; }
-
 
 int NeedleAgent::get_kv_window() const { return kv_window; }
 void NeedleAgent::set_kv_window(int p_window) {
@@ -130,32 +131,22 @@ void NeedleAgent::set_tools(const String &p_tools) {
   }
 
   if (!_validate_json_syntax(p_tools)) {
-    String error_msg = "set_tools: Invalid JSON syntax";
-    ERR_PRINT("NeedleAgent: " + error_msg);
-    emit_signal("failed", error_msg);
+    const String error = "set_tools: Invalid JSON syntax";
+    ERR_PRINT("NeedleAgent: " + error);
+    emit_signal("failed", error);
     return;
   }
 
   tools_json = p_tools;
 
-  // If model is already loaded, (re-)initialize with new tools
-  if (model_loaded && fn_init) {
-    String init_error;
-    {
-      std::lock_guard<std::mutex> lock(api_mutex);
-      _try_init_needle(init_error);
-    }
-    if (!init_error.is_empty()) {
-      emit_signal("failed", init_error);
-    }
-  }
+  // If the model is already loaded, (re-)initialize with the new tools.
+  if (model_loaded && fn_init) _reinit_needle_and_report_failure();
 }
 
 bool NeedleAgent::_try_init_needle(String &r_error) {
   if (!fn_init || tools_json.is_empty()) return true;
-  String sys = system_prompt.is_empty() ? "" : system_prompt;
-  int rc =
-      fn_init(sys.utf8().get_data(), tools_json.utf8().get_data(), nullptr);
+
+  int rc = fn_init(system_prompt.utf8().get_data(), tools_json.utf8().get_data(), nullptr);
   if (rc < 0) {
     r_error = String("needle_init failed with code: ") + String::num_int64(rc);
     return false;
@@ -164,153 +155,104 @@ bool NeedleAgent::_try_init_needle(String &r_error) {
   return true;
 }
 
+// Re-runs needle_init under the lock (no-op if tools/init aren't ready) and
+// emits "failed" outside the lock if it didn't succeed. Shared by set_tools()
+// and reset(), which both need to re-initialize after changing state.
+void NeedleAgent::_reinit_needle_and_report_failure() {
+  String error;
+  {
+    std::lock_guard<std::mutex> lock(api_mutex);
+    _try_init_needle(error); //error is recieved by reference
+  }
+  if (!error.is_empty()) emit_signal("failed", error);
+}
+
 // --- Platform detection ---
 
 String NeedleAgent::_get_platform_library_name() const {
 #ifdef _WIN32
-  return "needle.dll";
-#elif __APPLE__
-  return "libneedle.dylib";
+  return "windows/needle.dll";
+#elif defined(__APPLE__)
+  return "macos/libneedle.dylib";
 #else
-  return "libneedle.so";
+  return "linux/libneedle.so";
 #endif
 }
 
-String NeedleAgent::_get_cache_dir() const {
-  return OS::get_singleton()->get_user_data_dir() + "/.cache/needle";
+String NeedleAgent::_find_library_path() {
+  String fs_path = ProjectSettings::get_singleton()->globalize_path(
+      String("res://addons/needle_for_godot/bin/").path_join(_get_platform_library_name()));
+  return FileAccess::file_exists(fs_path) ? fs_path : "";
 }
 
-// --- Library loading (per-instance via copied .so) ---
+// --- Library loading (per-instance via a temp copy of the shared library) ---
 
-void NeedleAgent::_copy_and_load_library() {
-  if (lib_handle != nullptr) {
-    return; // Already loaded
-  }
+void NeedleAgent::_setup_environment_variables() {
+  OS *os = OS::get_singleton();
+  if (kv_window > 0) os->set_environment("NEEDLE_KV_WINDOW", String::num_int64(kv_window));
+  if (threads > 0) os->set_environment("NEEDLE_THREADS", String::num_int64(threads));
+}
 
-  // Set Needle environment variables before loading the library
-  if (kv_window > 0)
-    setenv("NEEDLE_KV_WINDOW", String::num_int64(kv_window).utf8().get_data(),
-           1);
-  if (threads > 0)
-    setenv("NEEDLE_THREADS", String::num_int64(threads).utf8().get_data(), 1);
+String NeedleAgent::_copy_to_temp_path(const String &original_path) {
+  static std::atomic<uint64_t> counter{0};
 
-  // Find the original library
-  String lib_name = _get_platform_library_name();
-  Vector<String> search_paths;
+  String name = String("godot_needle_agent_") +
+      String::num_int64(OS::get_singleton()->get_process_id()) + "_" +
+      String::num_int64(Time::get_singleton()->get_ticks_usec()) + "_" +
+      String::num_int64(counter.fetch_add(1));
 
-  // Try multiple search paths
-  String ext_dir = OS::get_singleton()->get_executable_path().get_base_dir();
-  search_paths.push_back(ext_dir.path_join(lib_name));
-  search_paths.push_back(library_path);
-  search_paths.push_back(_get_cache_dir().path_join(lib_name));
-  search_paths.push_back(
-      String("res://addons/needle_for_godot/bin/").path_join(lib_name));
-  search_paths.push_back(
-      String("res://addons/needle_for_godot/bin/linux/").path_join(lib_name));
+  String extension = original_path.get_extension();
+  if (!extension.is_empty()) name += "." + extension;
 
-  String original_path;
-  for (const String &path : search_paths) {
-    if (path.is_empty()) {
-      continue;
-    }
-    String fs_path = path;
-    if (path.begins_with("res://")) {
-      fs_path = ProjectSettings::get_singleton()->globalize_path(path);
-    }
-    if (FileAccess::file_exists(fs_path)) {
-      original_path = fs_path;
-      break;
-    }
-  }
+  String temp_path = OS::get_singleton()->get_temp_dir().path_join(name);
+  Error err = DirAccess::copy_absolute(original_path, temp_path);
+  return (err == OK) ? temp_path : "";
+}
 
-  if (original_path.is_empty()) {
-    ERR_PRINT("NeedleAgent: Could not find needle library. Ensure "
-              "libneedle.so/dll is accessible.");
-    return;
-  }
-
-  // Copy the library to a unique temp path to get isolated state
-  // Each dlopen of a different inode gets its own data/bss segments
-#ifdef _WIN32
-  char tmp_dir[MAX_PATH];
-  char tmp_file[MAX_PATH];
-  GetTempPathA(MAX_PATH, tmp_dir);
-  GetTempFileNameA(tmp_dir, "ndl", 0, tmp_file);
-  lib_copy_path = String(tmp_file);
-  // On Windows, GetTempFileName creates the file; we need to copy manually
-  DeleteFileA(tmp_file);
-  // Use copyfile approach
-  CopyFileA(original_path.utf8().get_data(), lib_copy_path.utf8().get_data(),
-            FALSE);
-#else
-  char tmp_template[] = "/tmp/needle_agent_XXXXXX";
-  int tmp_fd = mkstemp(tmp_template);
-  if (tmp_fd < 0) {
-    ERR_PRINT("NeedleAgent: Failed to create temp file for library copy");
-    return;
-  }
-
-  // Copy the original .so to the temp path
-  FILE *src = fopen(original_path.utf8().get_data(), "rb");
-  if (!src) {
-    close(tmp_fd);
-    unlink(tmp_template);
-    ERR_PRINT("NeedleAgent: Failed to open original library for copying");
-    return;
-  }
-
-  char copy_buf[65536];
-  size_t n;
-  while ((n = fread(copy_buf, 1, sizeof(copy_buf), src)) > 0) {
-    ssize_t written = write(tmp_fd, copy_buf, n);
-    (void)written;
-  }
-  fclose(src);
-  close(tmp_fd);
-
-  lib_copy_path = String(tmp_template);
-#endif
-
-  // Load the copy — this gets its own isolated state
-  lib_handle = dlopen_compat(lib_copy_path.utf8().get_data(), RTLD_LAZY);
-  if (lib_handle == nullptr) {
-    ERR_PRINT("NeedleAgent: Failed to load library copy: " + String(dlerror()));
-    unlink(lib_copy_path.utf8().get_data());
-    lib_copy_path = "";
-    return;
-  }
-
+bool NeedleAgent::_load_symbols() {
   fn_load = (needle_load_fn)dlsym_compat(lib_handle, "needle_load");
   fn_init = (needle_init_fn)dlsym_compat(lib_handle, "needle_init");
   fn_complete = (needle_complete_fn)dlsym_compat(lib_handle, "needle_complete");
   fn_reset = (needle_reset_fn)dlsym_compat(lib_handle, "needle_reset");
+  return fn_load && fn_init && fn_complete && fn_reset;
+}
 
-  if (!fn_load || !fn_init || !fn_complete || !fn_reset) {
-    ERR_PRINT("NeedleAgent: Library found but missing required symbols");
-    dlclose_compat(lib_handle);
-    lib_handle = nullptr;
-    fn_load = nullptr;
-    fn_init = nullptr;
-    fn_complete = nullptr;
-    fn_reset = nullptr;
-    unlink(lib_copy_path.utf8().get_data());
-    lib_copy_path = "";
+void NeedleAgent::_copy_and_load_library() {
+  if (lib_handle != nullptr) return;
+
+  _setup_environment_variables();
+
+  String original_path = _find_library_path();
+  if (original_path.is_empty()) {
+    ERR_PRINT("NeedleAgent: Could not find needle library. Ensure libneedle.so/dll is accessible.");
     return;
+  }
+
+  lib_copy_path = _copy_to_temp_path(original_path);
+  if (lib_copy_path.is_empty()) {
+    ERR_PRINT("NeedleAgent: Failed to create temporary copy of the library.");
+    return;
+  }
+
+  lib_handle = dlopen_compat(lib_copy_path.utf8().get_data(), RTLD_LAZY);
+  if (!lib_handle || !_load_symbols()) {
+    ERR_PRINT("NeedleAgent: Failed to load library or bind symbols: " + _last_dl_error());
+    _unload_library();
   }
 }
 
 void NeedleAgent::_unload_library() {
-  if (lib_handle != nullptr) {
+  if (lib_handle) {
     dlclose_compat(lib_handle);
     lib_handle = nullptr;
-    fn_load = nullptr;
-    fn_init = nullptr;
-    fn_complete = nullptr;
-    fn_reset = nullptr;
   }
+  fn_load = nullptr;
+  fn_init = nullptr;
+  fn_complete = nullptr;
+  fn_reset = nullptr;
 
   if (!lib_copy_path.is_empty()) {
-    unlink(lib_copy_path.utf8().get_data());
+    DirAccess::remove_absolute(lib_copy_path);
     lib_copy_path = "";
   }
 }
@@ -324,42 +266,27 @@ void NeedleAgent::_load_model_from_file(const String &p_path) {
     return;
   }
 
-  int64_t file_size = f->get_length();
-  PackedByteArray data = f->get_buffer(file_size);
+  PackedByteArray data = f->get_buffer(f->get_length());
   f->close();
 
-  bool load_ok = false;
-  String load_error;
-
+  String error;
   {
     std::lock_guard<std::mutex> lock(api_mutex);
-    int rc = fn_load(data.ptr(), file_size);
-
-    // Free the model buffer immediately — needle_load copies internally
-    data = PackedByteArray();
-    data.resize(0);
+    int rc = fn_load(data.ptr(), data.size());
+    data = PackedByteArray();  // needle_load copies internally; free our buffer now
 
     if (rc < 0) {
-      load_error =
-          String("needle_load failed with code: ") + String::num_int64(rc);
+      error = String("needle_load failed with code: ") + String::num_int64(rc);
     } else {
       model_loaded = true;
-
-      // If tools are set, initialize immediately
-      String init_err;
-      if (!_try_init_needle(init_err)) {
-        load_error = init_err;
-      }
-      load_ok = true;
+      _try_init_needle(error);  // only actually (re-)inits if tools are already set
     }
-  } // api_mutex released here
+  }  // api_mutex released before emitting signals, to avoid deadlock
 
-  // Emit signals outside the lock to avoid deadlock
-  if (!load_error.is_empty()) {
-    emit_signal("failed", load_error);
+  if (!error.is_empty()) {
+    emit_signal("failed", error);
     return;
   }
-
   emit_signal("loaded");
 }
 
@@ -370,8 +297,6 @@ void NeedleAgent::load_model(const String &p_path) {
     ERR_PRINT("NeedleAgent: load_model requires a non-empty path");
     return;
   }
-
-  model_path = p_path;
 
   if (!model_loaded) {
     _copy_and_load_library();
@@ -392,54 +317,47 @@ Dictionary NeedleAgent::complete(const String &p_text) {
     result["error"] = "Model not loaded. Call load_model() first.";
     return result;
   }
-
   if (tools_json.is_empty()) {
     result["type"] = "error";
     result["error"] = "No tools defined. Call set_tools() first.";
     return result;
   }
 
-  // Reuse the class-level output buffer (no allocation per call)
+  // Reuse the class-level output buffer (no allocation per call).
   std::memset(output_buffer, 0, OUTPUT_BUFFER_SIZE);
 
-  std::lock_guard<std::mutex> lock(api_mutex);
-  int rc = fn_complete(p_text.utf8().get_data(), max_new_tokens, output_buffer,
-                       OUTPUT_BUFFER_SIZE);
+  int rc;
+  {
+    std::lock_guard<std::mutex> lock(api_mutex);
+    rc = fn_complete(p_text.utf8().get_data(), max_new_tokens, output_buffer, OUTPUT_BUFFER_SIZE);
+  }
 
   if (rc < 0) {
     result["type"] = "error";
-    result["error"] =
-        String("needle_complete failed with code: ") + String::num_int64(rc);
+    result["error"] = String("needle_complete failed with code: ") + String::num_int64(rc);
     return result;
   }
 
-  // Parse JSON response
   String response_str = String::utf8(output_buffer);
   Ref<JSON> json;
   json.instantiate();
-  Error parse_err = json->parse(response_str);
-  if (parse_err != OK) {
+  if (json->parse(response_str) != OK) {
     result["type"] = "error";
     result["error"] = "Failed to parse needle response: " + response_str;
     return result;
   }
 
-  result = json->get_data();
-  return result;
+  return json->get_data();
 }
 
 void NeedleAgent::reset() {
-  std::lock_guard<std::mutex> lock(api_mutex);
-  if (fn_reset) {
-    fn_reset();
+  {
+    std::lock_guard<std::mutex> lock(api_mutex);
+    if (fn_reset) fn_reset();
+    init_done = false;
   }
-  init_done = false;
 
-  // Re-initialize if tools are set
-  if (model_loaded && !tools_json.is_empty()) {
-    String init_error;
-    _try_init_needle(init_error);
-  }
+  if (model_loaded && !tools_json.is_empty()) _reinit_needle_and_report_failure();
 }
 
 bool NeedleAgent::is_model_loaded() const { return model_loaded; }

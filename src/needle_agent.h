@@ -2,11 +2,9 @@
 #define NEEDLE_AGENT_H
 
 #include <godot_cpp/classes/ref_counted.hpp>
-#include <godot_cpp/classes/mutex.hpp>
 #include <godot_cpp/variant/dictionary.hpp>
 #include <godot_cpp/variant/string.hpp>
 #include <godot_cpp/variant/packed_byte_array.hpp>
-#include <godot_cpp/variant/array.hpp>
 
 #include <mutex>
 
@@ -20,7 +18,6 @@ protected:
 
 private:
 	// Exported properties
-	String model_path;
 	String system_prompt;
 	int max_new_tokens = 256;
 	int kv_window = 256;
@@ -33,9 +30,6 @@ private:
 
 	// Tool definitions stored as JSON string
 	String tools_json;
-
-	// Path to the downloaded/cached library
-	String library_path;
 
 	// Reusable output buffer (allocated once, not per complete() call)
 	static const int OUTPUT_BUFFER_SIZE = 65536;
@@ -60,17 +54,20 @@ private:
 	void _unload_library();
 	void _load_model_from_file(const String &p_path);
 	bool _try_init_needle(String &r_error);
+	void _reinit_needle_and_report_failure();
 	String _get_platform_library_name() const;
-	String _get_cache_dir() const;
+	void _setup_environment_variables();
+	String _find_library_path();
+	String _copy_to_temp_path(const String &original_path);
+	bool _load_symbols();
 
 public:
 	NeedleAgent();
 	~NeedleAgent() override;
 
-	// Property getters/setters
-	void set_model_path(const String &p_path);
-	String get_model_path() const;
+	String get_default_cactus_path() const;
 
+	// Property getters/setters
 	void set_system_prompt(const String &p_prompt);
 	String get_system_prompt() const;
 

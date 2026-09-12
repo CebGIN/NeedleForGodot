@@ -44,6 +44,12 @@
 				Returns an error Dictionary with [code]type = "error"[/code] if the model is not loaded or no tools are defined.
 			</description>
 		</method>
+		<method name="get_default_cactus_path">
+			<return type="String" />
+			<description>
+				Returns the path where the needle model is located by default.
+			</description>
+		</method>
 		<method name="reset">
 			<return type="void" />
 			<description>
@@ -71,17 +77,8 @@
 				Returns [code]true[/code] if the model has been loaded successfully.
 			</description>
 		</method>
-		<method name="get_needle_memory_bytes" qualifiers="const">
-			<return type="int" />
-			<description>
-				Returns the Needle engine's RSS memory contribution in bytes. Linux only — returns 0 on other platforms.
-			</description>
-		</method>
 	</methods>
 	<members>
-		<member name="model_path" type="String" setter="set_model_path" getter="get_model_path" default="&quot;&quot;">
-			Path to the [code].cact[/code] model file. Set before calling [method load_model].
-		</member>
 		<member name="system_prompt" type="String" setter="set_system_prompt" getter="get_system_prompt" default="&quot;&quot;">
 			System prompt prepended to every query sent to the model.
 		</member>

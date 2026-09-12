@@ -2,7 +2,6 @@ extends Control
 
 var agent: NeedleAgent
 var query_thread: Thread
-@export var tools: String
 
 func _ready():
 	query_thread = Thread.new()
@@ -12,7 +11,7 @@ func _ready():
 	agent.loaded.connect(_on_agent_loaded)
 	agent.failed.connect(_on_agent_failed)
 	
-	# Set up a simple tool
+	var tools : String = FileAccess.open("res://tools.json", FileAccess.READ).get_as_text()
 	agent.set_tools(tools)
 	
 	# Load the model

@@ -1,0 +1,73 @@
+[
+  {
+    "name": "set_lights",
+    "description": "Turn lights on or off or dim them.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "room": {
+          "type": "string",
+          "description": "Which room."
+        },
+        "state": {
+          "type": "string",
+          "enum": [
+            "on",
+            "off"
+          ]
+        },
+        "brightness": {
+          "type": "integer",
+          "description": "Percent 1-100."
+        }
+      },
+      "required": [
+        "room",
+        "state"
+      ]
+    }
+  },
+  {
+    "name": "set_thermostat",
+    "description": "Set the target temperature.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "room": {
+          "type": "string"
+        },
+        "temperature": {
+          "type": "number"
+        },
+        "mode": {
+          "type": "string",
+          "enum": [
+            "heat",
+            "cool",
+            "auto"
+          ]
+        }
+      },
+      "required": [
+        "room",
+        "temperature"
+      ]
+    }
+  },
+  {
+    "name": "lock_door",
+    "description": "Lock a door.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "door": {
+          "type": "string",
+          "description": "Which door."
+        }
+      },
+      "required": [
+        "door"
+      ]
+    }
+  }
+]
