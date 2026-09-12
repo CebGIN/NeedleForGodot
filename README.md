@@ -78,7 +78,6 @@ func _on_completed(result: Dictionary):
 | `model_path` | String | `""` | Path to `.cact` model file. Set before `load_model()`. |
 | `system_prompt` | String | `""` | System prompt prepended to every query. |
 | `max_new_tokens` | int | `256` | Maximum tokens to generate per response (1–1024). |
-| `auto_download` | bool | `true` | If true, `_ready()` auto-searches for model/library. |
 | `kv_window` | int | `256` | KV cache window size. Lower = faster (16 recommended for tool-calling). |
 | `threads` | int | `0` | Thread count. 0 = auto-detect. |
 

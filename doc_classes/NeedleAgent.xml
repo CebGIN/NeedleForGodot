@@ -88,9 +88,6 @@
 		<member name="max_new_tokens" type="int" setter="set_max_new_tokens" getter="get_max_new_tokens" default="256">
 			Maximum number of tokens to generate per response. Range: 1–1024.
 		</member>
-		<member name="auto_download" type="bool" setter="set_auto_download" getter="get_auto_download" default="true">
-			If [code]true[/code], the agent automatically searches for the model and library on initialization.
-		</member>
 		<member name="kv_window" type="int" setter="set_kv_window" getter="get_kv_window" default="256">
 			KV cache window size. Lower values are faster for tool-calling (16 recommended). Immutable after [method load_model] is called. Range: 16–1024.
 		</member>

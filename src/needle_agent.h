@@ -23,7 +23,6 @@ private:
 	String model_path;
 	String system_prompt;
 	int max_new_tokens = 256;
-	bool auto_download = true;
 	int kv_window = 256;
 	int threads = 0;
 
@@ -77,9 +76,6 @@ public:
 
 	void set_max_new_tokens(int p_max);
 	int get_max_new_tokens() const;
-
-	void set_auto_download(bool p_enabled);
-	bool get_auto_download() const;
 
 	void set_kv_window(int p_window);
 	int get_kv_window() const;

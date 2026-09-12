@@ -7,7 +7,6 @@ var query_thread: Thread
 func _ready():
 	query_thread = Thread.new()
 	agent = NeedleAgent.new()
-	agent.auto_download = true
 	
 	# Connect signals
 	agent.loaded.connect(_on_agent_loaded)
@@ -33,6 +32,7 @@ func _process(_delta: float) -> void:
 		var result: Dictionary = query_thread.wait_to_finish()
 		var text: String = "Result:\n" + JSON.stringify(result, "  ")
 		%Status.text = text
+		agent.reset()
 
 func _on_agent_loaded():
 	%Status.text = "Model loaded successfully!"

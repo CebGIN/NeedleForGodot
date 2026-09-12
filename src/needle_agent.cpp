@@ -63,10 +63,6 @@ void NeedleAgent::_bind_methods() {
   ClassDB::bind_method(D_METHOD("set_max_new_tokens", "max"), &NeedleAgent::set_max_new_tokens);
   ADD_PROPERTY(PropertyInfo(Variant::INT, "max_new_tokens", PROPERTY_HINT_RANGE, "1,1024,1"), "set_max_new_tokens", "get_max_new_tokens");
 
-  ClassDB::bind_method(D_METHOD("get_auto_download"), &NeedleAgent::get_auto_download);
-  ClassDB::bind_method(D_METHOD("set_auto_download", "enabled"), &NeedleAgent::set_auto_download);
-  ADD_PROPERTY(PropertyInfo(Variant::BOOL, "auto_download"), "set_auto_download", "get_auto_download");
-
   ClassDB::bind_method(D_METHOD("get_kv_window"), &NeedleAgent::get_kv_window);
   ClassDB::bind_method(D_METHOD("set_kv_window", "window"), &NeedleAgent::set_kv_window);
   ADD_PROPERTY(PropertyInfo(Variant::INT, "kv_window", PROPERTY_HINT_RANGE, "16,1024,16"), "set_kv_window", "get_kv_window");
@@ -81,6 +77,7 @@ void NeedleAgent::_bind_methods() {
 
   ClassDB::bind_method(D_METHOD("load_model", "path"), &NeedleAgent::load_model);
   ClassDB::bind_method(D_METHOD("complete", "text"), &NeedleAgent::complete);
+
   ClassDB::bind_method(D_METHOD("reset"), &NeedleAgent::reset);
   ClassDB::bind_method(D_METHOD("is_model_loaded"), &NeedleAgent::is_model_loaded);
 
@@ -106,8 +103,6 @@ void NeedleAgent::set_system_prompt(const String &p_prompt) {
 int NeedleAgent::get_max_new_tokens() const { return max_new_tokens; }
 void NeedleAgent::set_max_new_tokens(int p_max) { max_new_tokens = p_max; }
 
-bool NeedleAgent::get_auto_download() const { return auto_download; }
-void NeedleAgent::set_auto_download(bool p_enabled) { auto_download = p_enabled; }
 
 int NeedleAgent::get_kv_window() const { return kv_window; }
 void NeedleAgent::set_kv_window(int p_window) {

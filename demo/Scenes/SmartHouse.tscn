@@ -1,0 +1,45 @@
+[gd_scene format=3 uid="uid://dhv1kk8ahbkd8"]
+
+[ext_resource type="Script" uid="uid://c5vtronarakgd" path="res://Scenes/smart_house.gd" id="1_r04qf"]
+
+[sub_resource type="BoxMesh" id="BoxMesh_3bdff"]
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_3bdff"]
+
+[node name="Node3D" type="Node3D" unique_id=2051381176]
+script = ExtResource("1_r04qf")
+tools = "[  {    \"name\": \"set_lights\",    \"description\": \"Turn lights on or off or dim them.\",    \"parameters\": {      \"type\": \"object\",      \"properties\": {        \"room\": {          \"type\": \"string\",          \"description\": \"Which room.\"        },        \"state\": {          \"type\": \"string\",          \"enum\": [            \"on\",            \"off\"          ]        },        \"brightness\": {          \"type\": \"integer\",          \"description\": \"Percent 1-100.\"        }      },      \"required\": [        \"room\",        \"state\"      ]    }  },  {    \"name\": \"set_thermostat\",    \"description\": \"Set the target temperature.\",    \"parameters\": {      \"type\": \"object\",      \"properties\": {        \"room\": {          \"type\": \"string\"        },        \"temperature\": {          \"type\": \"number\"        },        \"mode\": {          \"type\": \"string\",          \"enum\": [            \"heat\",            \"cool\",            \"auto\"          ]        }      },      \"required\": [        \"room\",        \"temperature\"      ]    }  },  {    \"name\": \"lock_door\",    \"description\": \"Lock a door.\",    \"parameters\": {      \"type\": \"object\",      \"properties\": {        \"door\": {          \"type\": \"string\",          \"description\": \"Which door.\"        }      },      \"required\": [        \"door\"      ]    }  }]"
+
+[node name="CSGBox3D" type="CSGBox3D" parent="." unique_id=2107139158]
+size = Vector3(7, 1, 7)
+
+[node name="RigidBody3D" type="RigidBody3D" parent="." unique_id=1775446774]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 2, 0)
+
+[node name="MeshInstance3D" type="MeshInstance3D" parent="RigidBody3D" unique_id=785703237]
+mesh = SubResource("BoxMesh_3bdff")
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="RigidBody3D" unique_id=1144508028]
+shape = SubResource("BoxShape3D_3bdff")
+
+[node name="SpotLight3D" type="SpotLight3D" parent="." unique_id=1249164690]
+transform = Transform3D(1, 0, 0, 0, -4.371139e-08, 1, 0, -1, -4.371139e-08, 0, 4, 0)
+spot_range = 8.0
+spot_angle = 57.494965
+
+[node name="Camera3D" type="Camera3D" parent="." unique_id=2047342223]
+transform = Transform3D(1, 0, 0, 0, 0.9659259, 0.25881907, 0, -0.25881907, 0.9659258, 0, 3, 5)
+
+[node name="CanvasLayer" type="CanvasLayer" parent="." unique_id=891406771]
+
+[node name="LineEdit" type="LineEdit" parent="CanvasLayer" unique_id=819488116]
+unique_name_in_owner = true
+anchors_preset = 12
+anchor_top = 1.0
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_top = -31.0
+grow_horizontal = 2
+grow_vertical = 0
+size_flags_horizontal = 3
+placeholder_text = "Enter a query..."
