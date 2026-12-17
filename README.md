@@ -49,12 +49,21 @@ func _ready():
 
 func _on_loaded():
     var result = needle.complete("What is the weather in London?")
-    print(result) //Dctionary with the tool corresponding to "get_weather"
+    print(result)  # Dictionary with the tool call for "get_weather"
 
 func _on_failed(error: String):
     print("Error: ", error)
 
 ```
+
+## Demo
+
+A Godot 4 demo project lives in [`demo/`](demo/):
+
+- `Scenes/Main` — single-prompt tool-calling example that runs `complete()` on a `Thread` so the UI stays responsive.
+- `Scenes/SmartHouse` — controls lights and a thermostat through tool calls defined in `demo/tools.json`.
+
+The `.cact` model is included at `demo/addons/needle_for_godot/models/needle2.cact`. To run the demo, build the extension (see [Building from Source](#building-from-source)) and place `libneedle.so` under `demo/addons/needle_for_godot/bin/linux/`; SCons copies the built extension into that same folder.
 
 ## API Reference
 
@@ -62,11 +71,10 @@ func _on_failed(error: String):
 
 | Property | Type | Default | Description |
 |----------|------|---------|-------------|
-| `model_path` | String | `""` | Path to `.cact` model file. Set before `load_model()`. |
 | `system_prompt` | String | `""` | System prompt prepended to every query. |
 | `max_new_tokens` | int | `256` | Maximum tokens to generate per response (1–1024). |
 | `kv_window` | int | `256` | KV cache window size. Lower = faster (16 recommended for tool-calling). |
-| `threads` | int | `0` | Thread count. 0 = auto-detect. |
+| `threads` | int | `0` | Thread count. 0 = auto-detect (1–16). |
 
 ### Methods
 
@@ -117,7 +125,7 @@ Returns the currently defined tools as a JSON string.
 var result = needle.complete("What is the weather in London?")
 ```
 
-Returns a Dictionary with the engine's JSON response (see [Response Format](#response-format) below).
+Returns a Dictionary with the engine's JSON response (see [Response Format](#response-format) below), or a Dictionary with `type: "error"` if the model is not loaded, no tools are defined, or the engine response fails.
 
 #### `reset() -> void`
 
@@ -131,14 +139,16 @@ needle.reset()
 
 Returns `true` if the model has been loaded successfully.
 
+#### `get_default_cactus_path() -> String`
+
+Returns the default model path: `res://addons/needle_for_godot/models/needle2.cact`.
+
 ### Signals
 
 | Signal | Parameters | Description |
 |--------|-----------|-------------|
 | `loaded` | — | Emitted when the model is loaded and ready. |
-| `failed` | `error: String` | Emitted on any error (load, init, or query failure). |
-| `completed` | `result: Dictionary` | Emitted when an async `query()` finishes. Emitted on the main thread in `_process()`. |
-| `download_progress` | `progress: Float` | Emitted during download (0.0 to 1.0). Not yet implemented. |
+| `failed` | `error: String` | Emitted when loading the library/model or initializing the engine fails. |
 
 ## Response Format
 
@@ -245,10 +255,23 @@ The extension uses `dlopen`/`dlsym` to load Needle at runtime — no compile-tim
 - Model weights: ~14 MB (copied into engine memory, then freed from GDScript side)
 - KV cache: `kv_window * 15,840 bytes/position` (~400 KB at window=16, ~4 MB at window=256)
 
+## Repository Structure
+
+```text
+NeedleForGodot/
+├── src/                  # GDExtension C++ source (NeedleAgent)
+├── libneedle/include/    # C API header for the external Needle engine
+├── doc_classes/          # Godot class reference (NeedleAgent.xml)
+├── demo/                 # Godot demo project (addon files, tools.json and scenes)
+├── SConstruct            # SCons build script (godot-cpp)
+├── .gitignore
+└── README.md
+```
+
 ## Building from Source
 
 ```bash
-git clone --recursive https://github.com/you/NeedleForGodot.git
+git clone --recursive https://github.com/CebGIN/NeedleForGodot.git
 cd NeedleForGodot
 scons -j$(nproc)
 ```
